@@ -1,6 +1,6 @@
 # gtavi-train-driver
 
-> **⚠️ Experimental, not working yet.** Boarding a train doesn't work reliably so far. An earlier version crashed the game; that part has been removed. Expect bugs.
+> **⚠️ Experimental, not working yet.** Boarding a train doesn't work reliably so far. Earlier versions crashed the game (attaching you to the train, and teleporting next to a far moving train); both are removed. Expect bugs.
 
 Drive the trains in GTA VI **story mode** on PC, running under **ReVIctory only**, as an SHVI plugin.
 
@@ -8,7 +8,7 @@ Drive the trains in GTA VI **story mode** on PC, running under **ReVIctory only*
 
 | Key | Action |
 |---|---|
-| **J** | Go to the nearest train on the map and get in. Press again to get out |
+| **J** | Go to the nearest train (within 60 m) and get in. Press again to get out |
 | **W** / **S** | Faster / slower (keep holding S to reverse) |
 | **Space** | Brake |
 | **H** | Whistle |
@@ -19,8 +19,8 @@ The speed eases toward what you ask, so a long train doesn't jump. A small panel
 
 The game has no native here to spawn a train by name, so the plugin uses one already running. It turns on ambient trains at start.
 
-1. J finds the nearest train. It matches the known train models, or asks `IS_THIS_MODEL_A_TRAIN`.
-2. You're put beside the train for half a second. A far train is only a stand-in with no seats until you're near.
+1. J finds the nearest train. It matches the known train models, or asks `IS_THIS_MODEL_A_TRAIN`. Metro cars are skipped: they have no seats.
+2. If it's farther than `reach` (60 m), the screen tells you to get closer. Otherwise you're put beside it once. A train with no seats is given up on.
 3. The train's own driver is moved out of the seat.
 4. The plugin tries the driver's seat, then `TASK_WARP_PED_INTO_VEHICLE`, then any free seat. If none takes you, the screen says so.
 5. Once you're in, W/S/Space set `SET_TRAIN_CRUISE_SPEED` and `SET_TRAIN_SPEED` every frame.
@@ -47,6 +47,7 @@ The game has no native here to spawn a train by name, so the plugin uses one alr
 | `reverse_kmh` | `30` | Top speed backwards |
 | `accel` | `2.5` | km/h per 0.1 s while W or S is held |
 | `brake` | `8` | km/h per 0.1 s while Space is held |
+| `reach` | `60` | Farthest train J will take you to, in metres (5-150) |
 | `stations` | `0` | 1 = the train still stops at stations |
 | `hud` | `1` | Speed panel on screen |
 

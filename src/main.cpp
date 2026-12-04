@@ -73,7 +73,7 @@ float IniFloat(const std::wstring& ini, const wchar_t* key, float def) {
 
 struct Settings {
     int key = 'J';
-    float maxKmh = 120, reverseKmh = 30, accel = 2.5f, brake = 8;
+    float maxKmh = 120, reverseKmh = 30, accel = 2.5f, brake = 8, reach = 60;
     bool stations = false, hud = true;
 };
 
@@ -87,6 +87,7 @@ Settings Load(const std::wstring& ini) {
     s.reverseKmh = std::clamp(IniFloat(ini, L"reverse_kmh", s.reverseKmh), 0.0f, 100.0f);
     s.accel = std::clamp(IniFloat(ini, L"accel", s.accel), 0.1f, 50.0f);
     s.brake = std::clamp(IniFloat(ini, L"brake", s.brake), 0.1f, 100.0f);
+    s.reach = std::clamp(IniFloat(ini, L"reach", s.reach), 5.0f, 150.0f);
     s.stations = GetPrivateProfileIntW(L"train", L"stations", 0, ini.c_str()) != 0;
     s.hud = GetPrivateProfileIntW(L"train", L"hud", 1, ini.c_str()) != 0;
     return s;
@@ -125,7 +126,6 @@ struct TrainModel { std::uint64_t key; const char* name; bool engine; };
 constexpr TrainModel kTrains[] = {
     {0x9C1EF98E53D915CFull, "freight", true},
     {0xB93E52D4DD9036FFull, "train", true},
-    {0x0D9CA116D9C1B64Aull, "metrotrain2", true},
     {0x64784D26585B4C19ull, "freightgrain", false},
     {0x1D8B67FC5923E749ull, "freighttrailer", false},
     {0x2B33B0680B745963ull, "traincar2", false},
@@ -137,8 +137,13 @@ const TrainModel* KnownTrain(std::uint64_t model) {
     return nullptr;
 }
 
+// Metro cars: no seats, so they are left alone.
+constexpr std::uint64_t kMetro[] = {0x0D9CA116D9C1B64Aull, 0xFC6D3606FCE5C4B4ull};
+
 bool IsTrain(const Ref& v, const char** name, bool* engine) {
     const std::uint64_t m = ModelOf(v);
+    for (std::uint64_t k : kMetro)
+        if (k == m) return false;
     if (const TrainModel* t = KnownTrain(m)) {
         *name = t->name;
         *engine = t->engine;
@@ -242,14 +247,23 @@ void ScriptMain(void*) {
         if (Valid(train) && N::IS_ENTITY_DEAD(me)) stop("you died; out of the train");
         auto inTrain = [&] { return Same(N::GET_VEHICLE_PED_IS_USING(me, false), train); };
         if (mode == Mode::Seated && !inTrain()) stop("out of the train");
+        if (Valid(train) && !N::DOES_ENTITY_EXIST(train)) stop("the train is gone");
 
         if (mode == Mode::Approach) {
             // Stay beside it while it streams in.
             ++boardFrames;
-            if (boardFrames % 5 == 0)
-                N::SET_ENTITY_COORDS(me, N::GET_OFFSET_FROM_ENTITY_IN_WORLD_COORDS(train, Vec3{3.0f, 0, 1.0f, 0}), false,
-                                     false, false, false, 0);
             if (boardFrames >= 30) {
+                const int seatsN = N::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(train);
+                if (seatsN < 0) {
+                    Log("train_driver: model %016llX has no seats; skipped",
+                        static_cast<unsigned long long>(ModelOf(train)));
+                    std::snprintf(msg, sizeof(msg), "This train has no seats");
+                    msgUntil = now + 3000;
+                    train = {};
+                    mode = Mode::None;
+                }
+            }
+            if (mode == Mode::Approach && boardFrames >= 30) {
                 const Ref driver = N::GET_PED_IN_VEHICLE_SEAT(train, -1);
                 if (Valid(driver) && !Same(driver, me)) {
                     N::SET_ENTITY_AS_MISSION_ENTITY(driver, true, true);
@@ -258,7 +272,8 @@ void ScriptMain(void*) {
                     Log("train_driver: moved the train's driver out");
                 }
                 Log("train_driver: beside the train; seats %d, driver seat free %d",
-                    N::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(train), N::IS_VEHICLE_SEAT_FREE(train, -1));
+                    N::GET_VEHICLE_MAX_NUMBER_OF_PASSENGERS(train),
+                    N::IS_VEHICLE_SEAT_FREE(train, -1));
                 mode = Mode::Boarding;
                 boardFrames = 0;
             }
@@ -301,6 +316,10 @@ void ScriptMain(void*) {
                 if (!Valid(t)) {
                     std::snprintf(msg, sizeof(msg), "No train nearby. Try near the tracks.");
                     Log("train_driver: no train in the world");
+                } else if (d > s.reach) {
+                    // A far jump next to a moving train hung the game: walk closer.
+                    std::snprintf(msg, sizeof(msg), "Nearest train is %.0f m away. Get within %.0f m.", d, s.reach);
+                    Log("train_driver: nearest train %.0f m away, over reach %.0f", d, s.reach);
                 } else {
                     train = t;
                     mode = Mode::Approach;
